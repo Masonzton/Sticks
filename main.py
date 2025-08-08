@@ -45,8 +45,7 @@ def get_splits(x: int, y: int) -> Tuple[Tuple[int, int],...]:
 def get_outcome(state: State_T) -> Optional[Outcome]:
     a,b,c,d = state
     if c == 0 and d == 0:
-        assert False, "this shouldn't be possible"
-        # return Outcome.WIN
+        return Outcome.WIN
     if a == 0 and b == 0:
         return Outcome.LOSS
     return None
@@ -103,12 +102,13 @@ def get_best_move(node: Node) -> Node:
     return best_node
 
 def prop_outcome_up(node: Node):
-    # TODO: distance from outcome is broken since we only update on change
-
-    # find out if we need to set this state
-    if node.outcome is not None:
-        # nothing to update
+    if len(node.children) == 0:
+        # this is a terminal node with no children
+        # TODO: this seems special casey
         return
+
+    previous_outcome = node.outcome
+    previous_distance = node.distance_from_outcome
     
     best_node = get_best_move(node)
     if best_node.outcome == Outcome.LOSS:
@@ -122,14 +122,40 @@ def prop_outcome_up(node: Node):
         node.outcome = Outcome.LOSS
         node.distance_from_outcome = best_node.distance_from_outcome + 1
     
-    if node.outcome is not None:
+    if node.outcome != previous_outcome or previous_distance != node.distance_from_outcome:
         for parent in node.parents:
             prop_outcome_up(parent)
 
-# def print_branch(node: Node, spaces: str):
-#     for child in node.children:
-#         if 
-#     pass
+def print_best_game(node: Node):
+    current_node = node
+    while current_node.children:
+        print(f"{current_node.state}: {current_node.outcome} in {current_node.distance_from_outcome}")
+        current_node = get_best_move(current_node)
+    
+    print(f"{current_node.state}: {current_node.outcome} in {current_node.distance_from_outcome}")
+
+def play_against_perfect(start_state: State_T, machine_plays_first: bool):
+    current_node = state_to_node[start_state]
+    machine_turn = machine_plays_first
+
+    while get_outcome(current_node.state) is None:
+        print(f"Current State: {current_node.state} is {current_node.outcome} in {current_node.distance_from_outcome} moves")
+        if machine_turn:
+            current_node = get_best_move(current_node)
+            machine_turn = machine_turn ^ True
+            print("")
+        else:
+            asked_state = tuple([int(x.strip()) for x in input("Input next state: ").split(",")])
+            # validate the state
+            option_states : List[State_T] = []
+            for child in current_node.children:
+                if child.state == asked_state:
+                    current_node = state_to_node[child.state]
+                    machine_turn = machine_turn ^ True
+                    break
+                option_states.append(child.state)
+            else:
+                print(f"Did not find {asked_state} in children nodes. Options are {option_states}")
 
 def main():
     starting_hand = (1,1,1,1)
@@ -185,19 +211,19 @@ def main():
             current_node.children.append(child_node)
             child_node.parents.append(current_node)
         
+        print(explored)
+        
         # if the state is changing back prop it up
         prop_outcome_up(current_node)
-
-        print(explored)
     
     assert state_to_node[(1,0,3,2)].outcome == Outcome.LOSS
     assert state_to_node[(3,2,1,0)].outcome == Outcome.WIN
 
-    print(f"{starting_hand}: {state_to_node[starting_hand].outcome}")
-    start_node = state_to_node[starting_hand]
-    for child in start_node.children:
-        if child.outcome == Outcome.WIN:
-            print(f"    {child.state} : {child.outcome}")
+    print(f"Number of states explored: {explored}")
+    # print("Best game possible")
+    # print_best_game(state_to_node[starting_hand])
+
+    play_against_perfect(start_state=starting_hand, machine_plays_first=False)
 
 if __name__ == "__main__":
     main()
