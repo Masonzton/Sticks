@@ -1,11 +1,24 @@
 from enum import Enum
 from typing import Tuple, List, Set, Dict, Optional
 
+# comment out these lines and mark variable as false if you don't care for visualization
+from pyvis.network import Network
+VISUALIZE_TREE = True
+
+BLUE = "#0000FF"
+GREEN = '#00FF00'
+RED = '#FF0000'
+
+START_NODE_COLOR = BLUE
+WINNING_COLOR = GREEN
+LOSING_COLOR = RED
+DRAW_COLOR = "#808080" # gray
+
 State_T = Tuple[int, int, int, int]
 
 class Outcome(Enum):
-    WIN = "WIN"
-    LOSS = "LOSS"
+    WIN = "WINNING"
+    LOSS = "LOSING"
 
 class Node():
     def __init__(self, state: State_T):
@@ -18,6 +31,7 @@ class Node():
 
 to_visit : List[Node] = []
 state_to_node : Dict[State_T, Node] = dict()
+STARTING_HAND = (1,1,1,1)
 
 def sort_state(state: State_T) -> State_T:
     a,b,c,d = state
@@ -52,9 +66,7 @@ def get_outcome(state: State_T) -> Optional[Outcome]:
 
 def validate_state(state: State_T):
     for i in state:
-        if not( i >= 0 and i<=4):
-            print(state)
-            assert False
+        assert i >= 0 and i <=4, f"state: {state} is invalid"
 
 def attack(x: int, y:int) -> int:
     total = x+y
@@ -104,7 +116,6 @@ def get_best_move(node: Node) -> Node:
 def prop_outcome_up(node: Node):
     if len(node.children) == 0:
         # this is a terminal node with no children
-        # TODO: this seems special casey
         return
 
     previous_outcome = node.outcome
@@ -137,6 +148,10 @@ def print_best_game(node: Node):
 def play_against_perfect(start_state: State_T, machine_plays_first: bool):
     current_node = state_to_node[start_state]
     machine_turn = machine_plays_first
+    print(
+        "Playing against perfect robot please enter next state in the form a,b,c,d. "
+        "Where a,b is your opponents hands in order after your turn and c,d if your hands in order. "
+    )
 
     while get_outcome(current_node.state) is None:
         print(f"Current State: {current_node.state} is {current_node.outcome} in {current_node.distance_from_outcome} moves")
@@ -155,13 +170,12 @@ def play_against_perfect(start_state: State_T, machine_plays_first: bool):
                     break
                 option_states.append(child.state)
             else:
-                print(f"Did not find {asked_state} in children nodes. Options are {option_states}")
+                print(f"Did not find {asked_state} in potential next states. Options are {option_states}")
 
-def main():
-    starting_hand = (1,1,1,1)
-    og = Node(starting_hand)
+def populate_game_tree():
+    og = Node(STARTING_HAND)
     to_visit.append(og)
-    state_to_node[starting_hand] = og
+    state_to_node[STARTING_HAND] = og
     explored = 0
     while to_visit:
         current_node = to_visit.pop()
@@ -187,17 +201,11 @@ def main():
         for a_prime,b_prime in get_splits(a, b):
             children_state.add(sort_state((c,d,a_prime,b_prime)))
         
-        # if current_node.outcome == False:
-        #     assert len(children_state) == 0
-        
         for child_state in children_state:
             child_node = state_to_node.get(child_state, None)
             if child_node is not None:
                 # state is already explored keep going
                 pass
-                # TODO: check outcome of that node
-                # current_node.children.append(child_node)
-                # child_node.parents.append(current_node)
             else:
             # check if the state is winning or loosing
             # let's create a node for this state
@@ -211,8 +219,6 @@ def main():
             current_node.children.append(child_node)
             child_node.parents.append(current_node)
         
-        print(explored)
-        
         # if the state is changing back prop it up
         prop_outcome_up(current_node)
     
@@ -220,10 +226,80 @@ def main():
     assert state_to_node[(3,2,1,0)].outcome == Outcome.WIN
 
     print(f"Number of states explored: {explored}")
-    # print("Best game possible")
-    # print_best_game(state_to_node[starting_hand])
+    outcome_start = state_to_node[STARTING_HAND].outcome
+    outcome_str = outcome_start.value if outcome_start is not None else "a Draw"
+    print(f"Starting hand {STARTING_HAND} is {outcome_str}")
 
-    play_against_perfect(start_state=starting_hand, machine_plays_first=False)
+def visualize_tree(pruned_tree):
+    net = Network(directed=True, layout=True)
+    net.options.layout.hierarchical.sortMethod = "directed"
+    # net.add_node(0, label='a')
+    # net.add_node(1, label='b')
+    # net.add_edge(0, 1)
+
+    # from the starting hand
+    start_node = state_to_node[STARTING_HAND]
+    net.add_node(str(start_node.state), color=START_NODE_COLOR)
+
+    assert len(to_visit) == 0
+
+    to_visit.append(start_node)
+    visited: Set[State_T] = {start_node.state}
+
+    while to_visit:
+        current_node = to_visit.pop()
+        if current_node.outcome == Outcome.WIN:
+            best_node = get_best_move(current_node)
+        else:
+            best_node = None
+
+        for child in current_node.children:
+            # don't enumerate if this isn't a sensible move
+
+            if pruned_tree:
+                # if winning just pick the best option
+                if best_node is not None and child != best_node:
+                    # skip if not equal to the best not
+                    continue
+                
+                # special case, don't really care about states where you are facing a 1,0
+                a,b,c,d = child.state
+                if a == 1 and b == 0:
+                    continue
+
+                # let's ignore trivial endings with a simple hit to win
+                if d == 0 and attack(a,c) == 0:
+                    continue
+                
+                if a == 0 and b == 0:
+                    continue
+                
+            if child.state not in visited:
+                visited.add(child.state)
+                to_visit.append(child)
+                if child.outcome == Outcome.WIN:
+                    color = WINNING_COLOR
+                elif child.outcome == Outcome.LOSS:
+                    color = LOSING_COLOR
+                else:
+                    color = DRAW_COLOR
+                net.add_node(str(child.state), color=color)
+            net.add_edge(str(current_node.state), str(child.state), physics=False, smooth=False)
+        
+    # useful if you want to play with graph settings
+    # net.show_buttons()
+    if pruned_tree:
+        net.write_html("pruned_game_tree.html")
+    else:
+        net.write_html("full_game_tree.html")
+
+
+def main():
+    populate_game_tree()
+    # play_against_perfect(start_state=STARTING_HAND, machine_plays_first=False)
+    if VISUALIZE_TREE:
+        visualize_tree(pruned_tree=True)
+        visualize_tree(pruned_tree=False)
 
 if __name__ == "__main__":
     main()
