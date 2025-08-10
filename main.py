@@ -1,20 +1,46 @@
 from enum import Enum
 from typing import Tuple, List, Set, Dict, Optional
 
-# comment out these lines and mark variable as false if you don't care for visualization
-from pyvis.network import Network
-VISUALIZE_TREE = True
+VISUALIZE_TREE = False
+PLAY_AGAINST_ROBOT = True
+ROBOT_GOES_FIRST = False
+STARTING_HAND = (1,1,1,1)
 
-BLUE = "#0000FF"
-GREEN = '#00FF00'
-RED = '#FF0000'
+if VISUALIZE_TREE:
+    from pyvis.network import Network
 
-START_NODE_COLOR = BLUE
-WINNING_COLOR = GREEN
-LOSING_COLOR = RED
+START_NODE_COLOR = "#0000FF" # blue
+WINNING_COLOR = '#00FF00' # green
+LOSING_COLOR = '#FF0000' # red
 DRAW_COLOR = "#808080" # gray
 
 State_T = Tuple[int, int, int, int]
+
+def attack(x: int, y:int) -> int:
+    """Return the result of one hand attacking another one"""
+    total = x+y
+    assert x != 0
+    assert y != 0
+    if total >= 5:
+        return 0
+    else:
+        return total
+
+def get_splits(x: int, y: int) -> Tuple[Tuple[int, int],...]:
+    """Return the different ways that these two hands can be split"""
+    total = x+y
+    og = sort_hand((x,y))
+    combs : Set[Tuple[int, int]]= set()
+    for a in range(5):
+        b = total - a
+        if b < 0 or b > 4:
+            continue
+        comb = sort_hand((a,b))
+        if comb == og:
+            continue
+        combs.add(comb)
+    return tuple(combs)
+
 
 class Outcome(Enum):
     WIN = "WINNING"
@@ -31,7 +57,6 @@ class Node():
 
 to_visit : List[Node] = []
 state_to_node : Dict[State_T, Node] = dict()
-STARTING_HAND = (1,1,1,1)
 
 def sort_state(state: State_T) -> State_T:
     a,b,c,d = state
@@ -41,20 +66,6 @@ def sort_state(state: State_T) -> State_T:
 
 def sort_hand(hand: Tuple[int, int]) -> Tuple[int, int]:
     return tuple(sorted(hand, reverse=True))
-
-def get_splits(x: int, y: int) -> Tuple[Tuple[int, int],...]:
-    total = x+y
-    og = sort_hand((x,y))
-    combs : Set[Tuple[int, int]]= set()
-    for a in range(5):
-        b = total - a
-        if b < 0 or b > 4:
-            continue
-        comb = sort_hand((a,b))
-        if comb == og:
-            continue
-        combs.add(comb)
-    return tuple(combs)
 
 def get_outcome(state: State_T) -> Optional[Outcome]:
     a,b,c,d = state
@@ -67,15 +78,6 @@ def get_outcome(state: State_T) -> Optional[Outcome]:
 def validate_state(state: State_T):
     for i in state:
         assert i >= 0 and i <=4, f"state: {state} is invalid"
-
-def attack(x: int, y:int) -> int:
-    total = x+y
-    assert x != 0
-    assert y != 0
-    if total >= 5:
-        return 0
-    else:
-        return total
 
 def get_best_move(node: Node) -> Node:
     best_node = None
@@ -222,22 +224,18 @@ def populate_game_tree():
         # if the state is changing back prop it up
         prop_outcome_up(current_node)
     
-    assert state_to_node[(1,0,3,2)].outcome == Outcome.LOSS
-    assert state_to_node[(3,2,1,0)].outcome == Outcome.WIN
+    assert state_to_node[(1,0,3,2)].outcome == Outcome.LOSS, "unexpected outcome for this state, this may vary for different variants"
+    assert state_to_node[(3,2,1,0)].outcome == Outcome.WIN, "unexpected outcome for this state, this may vary for different variants"
 
     print(f"Number of states explored: {explored}")
     outcome_start = state_to_node[STARTING_HAND].outcome
     outcome_str = outcome_start.value if outcome_start is not None else "a Draw"
     print(f"Starting hand {STARTING_HAND} is {outcome_str}")
 
-def visualize_tree(pruned_tree):
+def visualize_tree(pruned_tree: bool):
     net = Network(directed=True, layout=True)
     net.options.layout.hierarchical.sortMethod = "directed"
-    # net.add_node(0, label='a')
-    # net.add_node(1, label='b')
-    # net.add_edge(0, 1)
 
-    # from the starting hand
     start_node = state_to_node[STARTING_HAND]
     net.add_node(str(start_node.state), color=START_NODE_COLOR)
 
@@ -262,7 +260,7 @@ def visualize_tree(pruned_tree):
                     # skip if not equal to the best not
                     continue
                 
-                # special case, don't really care about states where you are facing a 1,0
+                # special case, don't really care about states where person has a 1,0
                 a,b,c,d = child.state
                 if a == 1 and b == 0:
                     continue
@@ -296,10 +294,11 @@ def visualize_tree(pruned_tree):
 
 def main():
     populate_game_tree()
-    # play_against_perfect(start_state=STARTING_HAND, machine_plays_first=False)
     if VISUALIZE_TREE:
         visualize_tree(pruned_tree=True)
         visualize_tree(pruned_tree=False)
+    if PLAY_AGAINST_ROBOT:
+        play_against_perfect(start_state=STARTING_HAND, machine_plays_first=ROBOT_GOES_FIRST)
 
 if __name__ == "__main__":
     main()
